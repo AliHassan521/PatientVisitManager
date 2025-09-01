@@ -1,8 +1,11 @@
-import { Component } from '@angular/core';
+import { Component, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { AuthService } from '../../services/auth.service';
+import { Store } from '@ngxs/store';
+import { Register } from '../../store/actions/auth.actions';
+import { AuthState } from '../../store/states/auth.state';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-register',
@@ -13,15 +16,15 @@ import { AuthService } from '../../services/auth.service';
       <div class="card" style="max-width: 400px; margin: 50px auto;">
         <h2 class="text-center mb-3">Register</h2>
         
-        @if (errorMessage) {
+        @if (errorMessage()) {
           <div class="alert alert-danger">
-            {{ errorMessage }}
+            {{ errorMessage() }}
           </div>
         }
         
-        @if (successMessage) {
+        @if (successMessage()) {
           <div class="alert alert-success">
-            {{ successMessage }}
+            {{ successMessage() }}
           </div>
         }
         
@@ -75,8 +78,8 @@ import { AuthService } from '../../services/auth.service';
             </select>
           </div>
           
-          <button type="submit" class="btn btn-primary" style="width: 100%;" [disabled]="isLoading || registerForm.invalid">
-            @if (isLoading) {
+          <button type="submit" class="btn btn-primary" style="width: 100%;" [disabled]="isLoading() || registerForm.invalid">
+            @if (isLoading()) {
               Registering...
             } @else {
               Register
@@ -92,43 +95,58 @@ import { AuthService } from '../../services/auth.service';
   `
 })
 export class RegisterComponent {
-  registerForm: FormGroup;
-  isLoading = false;
-  errorMessage = '';
-  successMessage = '';
+  private fb = inject(FormBuilder);
+  private store = inject(Store);
+  private router = inject(Router);
 
-  constructor(
-    private fb: FormBuilder,
-    private authService: AuthService,
-    private router: Router
-  ) {
+  registerForm: FormGroup;
+  isLoading = signal(false);
+  errorMessage = signal('');
+  successMessage = signal('');
+
+  constructor() {
     this.registerForm = this.fb.group({
       username: ['', Validators.required],
       email: ['', [Validators.required, Validators.email]],
       password: ['', [Validators.required, Validators.minLength(6)]],
       role: ['User', Validators.required]
     });
+
+    // Subscribe to store state changes
+    this.store.select(AuthState.loading)
+      .pipe(takeUntilDestroyed())
+      .subscribe(loading => this.isLoading.set(loading));
+
+    this.store.select(AuthState.error)
+      .pipe(takeUntilDestroyed())
+      .subscribe(error => {
+        if (error) {
+          this.errorMessage.set(error);
+          this.successMessage.set('');
+        }
+      });
+
+    // Handle successful registration
+    this.store.select(AuthState.user)
+      .pipe(takeUntilDestroyed())
+      .subscribe(user => {
+        if (user && user.username) {
+          this.successMessage.set('Registration successful! Please login.');
+          this.registerForm.reset();
+          setTimeout(() => {
+            this.router.navigate(['/login']);
+          }, 2000);
+        }
+      });
   }
 
   onSubmit(): void {
     if (this.registerForm.valid) {
-      this.isLoading = true;
-      this.errorMessage = '';
-      this.successMessage = '';
-
-      this.authService.register(this.registerForm.value).subscribe({
-        next: (response) => {
-          this.successMessage = 'Registration successful! Please login.';
-          this.isLoading = false;
-          setTimeout(() => {
-            this.router.navigate(['/login']);
-          }, 2000);
-        },
-        error: (error) => {
-          this.errorMessage = error.error || 'Registration failed. Please try again.';
-          this.isLoading = false;
-        }
-      });
+      this.errorMessage.set('');
+      this.successMessage.set('');
+      
+      // Dispatch register action to store
+      this.store.dispatch(new Register(this.registerForm.value));
     }
   }
 }

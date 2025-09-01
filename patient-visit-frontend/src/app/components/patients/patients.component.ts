@@ -1,8 +1,17 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { PatientService } from '../../services/patient.service';
+import { Store } from '@ngxs/store';
 import { Patient, CreatePatientDto, UpdatePatientDto } from '../../models/patient.model';
+import { 
+  LoadPatients, 
+  CreatePatient, 
+  UpdatePatient, 
+  DeletePatient,
+  ClearPatientError 
+} from '../../store/actions/patient.actions';
+import { PatientState } from '../../store/states/patient.state';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-patients',
@@ -15,32 +24,32 @@ import { Patient, CreatePatientDto, UpdatePatientDto } from '../../models/patien
         <button class="btn btn-primary" (click)="showAddForm()">Add New Patient</button>
       </div>
 
-      @if (successMessage) {
+      @if (successMessage()) {
         <div class="alert alert-success">
-          {{ successMessage }}
+          {{ successMessage() }}
         </div>
       }
 
-      @if (errorMessage) {
+      @if (errorMessage()) {
         <div class="alert alert-danger">
-          {{ errorMessage }}
+          {{ errorMessage() }}
         </div>
       }
 
-      @if (isLoading) {
+      @if (isLoading()) {
         <div class="loading">
           <div class="spinner"></div>
           <p>Loading patients...</p>
         </div>
       }
 
-      @if (!isLoading && patients.length === 0) {
+      @if (!isLoading() && patients().length === 0) {
         <div class="text-center">
           <p>No patients found.</p>
         </div>
       }
 
-      @if (!isLoading && patients.length > 0) {
+      @if (!isLoading() && patients().length > 0) {
         <table class="table">
           <thead>
             <tr>
@@ -54,7 +63,7 @@ import { Patient, CreatePatientDto, UpdatePatientDto } from '../../models/patien
             </tr>
           </thead>
           <tbody>
-            @for (patient of patients; track patient.patientId) {
+            @for (patient of patients(); track patient.patientId) {
               <tr>
                 <td>{{ patient.patientId }}</td>
                 <td>{{ patient.firstName }} {{ patient.lastName }}</td>
@@ -73,12 +82,12 @@ import { Patient, CreatePatientDto, UpdatePatientDto } from '../../models/patien
       }
 
       <!-- Add/Edit Modal -->
-      @if (showModal) {
+      @if (showModal()) {
         <div class="modal show">
           <div class="modal-content">
             <div class="modal-header">
               <h3 class="modal-title">
-                @if (isEditing) {
+                @if (isEditing()) {
                   Edit Patient
                 } @else {
                   Add New Patient
@@ -136,8 +145,8 @@ import { Patient, CreatePatientDto, UpdatePatientDto } from '../../models/patien
               
               <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" (click)="closeModal()">Cancel</button>
-                <button type="submit" class="btn btn-primary" [disabled]="isSubmitting || patientForm.invalid">
-                  @if (isSubmitting) {
+                <button type="submit" class="btn btn-primary" [disabled]="isSubmitting() || patientForm.invalid">
+                  @if (isSubmitting()) {
                     Saving...
                   } @else {
                     Save
@@ -152,21 +161,22 @@ import { Patient, CreatePatientDto, UpdatePatientDto } from '../../models/patien
   `
 })
 export class PatientsComponent implements OnInit {
-  patients: Patient[] = [];
-  isLoading = false;
-  showModal = false;
-  isEditing = false;
-  isSubmitting = false;
-  successMessage = '';
-  errorMessage = '';
+  private fb = inject(FormBuilder);
+  private store = inject(Store);
+
+  // Signals for reactive state
+  patients = signal<Patient[]>([]);
+  isLoading = signal(false);
+  showModal = signal(false);
+  isEditing = signal(false);
+  isSubmitting = signal(false);
+  successMessage = signal('');
+  errorMessage = signal('');
 
   patientForm: FormGroup;
   editingPatientId: number | null = null;
 
-  constructor(
-    private patientService: PatientService,
-    private fb: FormBuilder
-  ) {
+  constructor() {
     this.patientForm = this.fb.group({
       firstName: ['', Validators.required],
       lastName: ['', Validators.required],
@@ -176,6 +186,36 @@ export class PatientsComponent implements OnInit {
       email: [''],
       address: ['']
     });
+
+    // Subscribe to store state changes
+    this.store.select(PatientState.patients)
+      .pipe(takeUntilDestroyed())
+      .subscribe(patients => this.patients.set(patients));
+
+    this.store.select(PatientState.loading)
+      .pipe(takeUntilDestroyed())
+      .subscribe(loading => this.isLoading.set(loading));
+
+    this.store.select(PatientState.error)
+      .pipe(takeUntilDestroyed())
+      .subscribe(error => {
+        if (error) {
+          this.errorMessage.set(error);
+          this.successMessage.set('');
+        }
+      });
+
+    // Handle success messages
+    effect(() => {
+      const currentPatients = this.patients();
+      const wasLoading = this.isLoading();
+      
+      // Show success message when patients are loaded
+      if (currentPatients.length > 0 && !wasLoading) {
+        this.successMessage.set('Patients loaded successfully');
+        setTimeout(() => this.successMessage.set(''), 3000);
+      }
+    });
   }
 
   ngOnInit(): void {
@@ -183,28 +223,19 @@ export class PatientsComponent implements OnInit {
   }
 
   loadPatients(): void {
-    this.isLoading = true;
-    this.patientService.getAllPatients().subscribe({
-      next: (data) => {
-        this.patients = data;
-        this.isLoading = false;
-      },
-      error: (error) => {
-        this.errorMessage = 'Failed to load patients';
-        this.isLoading = false;
-      }
-    });
+    // Dispatch action to load patients
+    this.store.dispatch(new LoadPatients());
   }
 
   showAddForm(): void {
-    this.isEditing = false;
+    this.isEditing.set(false);
     this.editingPatientId = null;
     this.resetForm();
-    this.showModal = true;
+    this.showModal.set(true);
   }
 
   editPatient(patient: Patient): void {
-    this.isEditing = true;
+    this.isEditing.set(true);
     this.editingPatientId = patient.patientId;
     this.patientForm.patchValue({
       firstName: patient.firstName,
@@ -215,12 +246,13 @@ export class PatientsComponent implements OnInit {
       email: patient.email,
       address: patient.address
     });
-    this.showModal = true;
+    this.showModal.set(true);
   }
 
   closeModal(): void {
-    this.showModal = false;
+    this.showModal.set(false);
     this.resetForm();
+    this.store.dispatch(new ClearPatientError());
   }
 
   resetForm(): void {
@@ -232,58 +264,47 @@ export class PatientsComponent implements OnInit {
       return;
     }
 
-    this.isSubmitting = true;
-    this.errorMessage = '';
+    this.isSubmitting.set(true);
+    this.errorMessage.set('');
 
     const formValue = this.patientForm.value;
 
-    if (this.isEditing && this.editingPatientId) {
+    if (this.isEditing() && this.editingPatientId) {
       const updateData: UpdatePatientDto = {
         ...formValue,
         patientId: this.editingPatientId
       };
 
-      this.patientService.updatePatient(this.editingPatientId, updateData).subscribe({
-        next: () => {
-          this.successMessage = 'Patient updated successfully';
+      // Dispatch update action
+      this.store.dispatch(new UpdatePatient({ id: this.editingPatientId, data: updateData }))
+        .subscribe(() => {
+          this.successMessage.set('Patient updated successfully');
           this.closeModal();
-          this.loadPatients();
-          this.isSubmitting = false;
-        },
-        error: (error) => {
-          this.errorMessage = 'Failed to update patient';
-          this.isSubmitting = false;
-        }
-      });
+          this.isSubmitting.set(false);
+          setTimeout(() => this.successMessage.set(''), 3000);
+        });
     } else {
       const createData: CreatePatientDto = { ...formValue };
 
-      this.patientService.createPatient(createData).subscribe({
-        next: () => {
-          this.successMessage = 'Patient created successfully';
+      // Dispatch create action
+      this.store.dispatch(new CreatePatient(createData))
+        .subscribe(() => {
+          this.successMessage.set('Patient created successfully');
           this.closeModal();
-          this.loadPatients();
-          this.isSubmitting = false;
-        },
-        error: (error) => {
-          this.errorMessage = 'Failed to create patient';
-          this.isSubmitting = false;
-        }
-      });
+          this.isSubmitting.set(false);
+          setTimeout(() => this.successMessage.set(''), 3000);
+        });
     }
   }
 
   deletePatient(patientId: number): void {
     if (confirm('Are you sure you want to delete this patient?')) {
-      this.patientService.deletePatient(patientId).subscribe({
-        next: () => {
-          this.successMessage = 'Patient deleted successfully';
-          this.loadPatients();
-        },
-        error: (error) => {
-          this.errorMessage = 'Failed to delete patient';
-        }
-      });
+      // Dispatch delete action
+      this.store.dispatch(new DeletePatient({ id: patientId }))
+        .subscribe(() => {
+          this.successMessage.set('Patient deleted successfully');
+          setTimeout(() => this.successMessage.set(''), 3000);
+        });
     }
   }
 }

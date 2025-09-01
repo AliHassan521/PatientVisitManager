@@ -1,7 +1,10 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { ActivityLogService } from '../../services/activity-log.service';
+import { Store } from '@ngxs/store';
 import { ActivityLog } from '../../models/activity-log.model';
+import { LoadActivityLogs } from '../../store/actions/activity-log.actions';
+import { ActivityLogState } from '../../store/states/activity-log.state';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-activity-logs',
@@ -11,26 +14,26 @@ import { ActivityLog } from '../../models/activity-log.model';
     <div class="card">
       <h2>Activity Logs</h2>
 
-      @if (errorMessage) {
+      @if (errorMessage()) {
         <div class="alert alert-danger">
-          {{ errorMessage }}
+          {{ errorMessage() }}
         </div>
       }
 
-      @if (isLoading) {
+      @if (isLoading()) {
         <div class="loading">
           <div class="spinner"></div>
           <p>Loading activity logs...</p>
         </div>
       }
 
-      @if (!isLoading && logs.length === 0) {
+      @if (!isLoading() && logs().length === 0) {
         <div class="text-center">
           <p>No activity logs found.</p>
         </div>
       }
 
-      @if (!isLoading && logs.length > 0) {
+      @if (!isLoading() && logs().length > 0) {
         <table class="table">
           <thead>
             <tr>
@@ -42,7 +45,7 @@ import { ActivityLog } from '../../models/activity-log.model';
             </tr>
           </thead>
           <tbody>
-            @for (log of logs; track log.logId) {
+            @for (log of logs(); track log.logId) {
               <tr>
                 <td>{{ log.logId }}</td>
                 <td>{{ log.username || 'Unknown' }}</td>
@@ -58,27 +61,38 @@ import { ActivityLog } from '../../models/activity-log.model';
   `
 })
 export class ActivityLogsComponent implements OnInit {
-  logs: ActivityLog[] = [];
-  isLoading = false;
-  errorMessage = '';
+  private store = inject(Store);
 
-  constructor(private activityLogService: ActivityLogService) {}
+  // Signals for reactive state
+  logs = signal<ActivityLog[]>([]);
+  isLoading = signal(false);
+  errorMessage = signal('');
+
+  constructor() {
+    // Subscribe to store state changes
+    this.store.select(ActivityLogState.activityLogs)
+      .pipe(takeUntilDestroyed())
+      .subscribe(logs => this.logs.set(logs));
+
+    this.store.select(ActivityLogState.loading)
+      .pipe(takeUntilDestroyed())
+      .subscribe(loading => this.isLoading.set(loading));
+
+    this.store.select(ActivityLogState.error)
+      .pipe(takeUntilDestroyed())
+      .subscribe(error => {
+        if (error) {
+          this.errorMessage.set(error);
+        }
+      });
+  }
 
   ngOnInit(): void {
     this.loadLogs();
   }
 
   loadLogs(): void {
-    this.isLoading = true;
-    this.activityLogService.getAllLogs().subscribe({
-      next: (data) => {
-        this.logs = data;
-        this.isLoading = false;
-      },
-      error: (error) => {
-        this.errorMessage = 'Failed to load activity logs';
-        this.isLoading = false;
-      }
-    });
+    // Dispatch action to load activity logs
+    this.store.dispatch(new LoadActivityLogs());
   }
 }

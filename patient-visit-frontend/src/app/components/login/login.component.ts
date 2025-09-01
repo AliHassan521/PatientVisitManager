@@ -1,8 +1,11 @@
-import { Component } from '@angular/core';
+import { Component, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
-import { AuthService } from '../../services/auth.service';
+import { Store } from '@ngxs/store';
+import { Login } from '../../store/actions/auth.actions';
+import { AuthState } from '../../store/states/auth.state';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-login',
@@ -13,13 +16,13 @@ import { AuthService } from '../../services/auth.service';
       <div class="login-card">
         <h2>Login</h2>
         
-        @if (errorMessage) {
+        @if (errorMessage()) {
           <div class="alert alert-error">
-            {{ errorMessage }}
+            {{ errorMessage() }}
           </div>
         }
         
-        @if (isLoading) {
+        @if (isLoading()) {
           <div class="loading">Loading...</div>
         } @else {
           <form [formGroup]="loginForm" (ngSubmit)="onSubmit()">
@@ -49,7 +52,7 @@ import { AuthService } from '../../services/auth.service';
               }
             </div>
 
-            <button type="submit" [disabled]="loginForm.invalid || isLoading" class="btn btn-primary">
+            <button type="submit" [disabled]="loginForm.invalid || isLoading()" class="btn btn-primary">
               Login
             </button>
           </form>
@@ -173,35 +176,45 @@ import { AuthService } from '../../services/auth.service';
   `]
 })
 export class LoginComponent {
-  loginForm: FormGroup;
-  isLoading = false;
-  errorMessage = '';
+  private fb = inject(FormBuilder);
+  private store = inject(Store);
+  private router = inject(Router);
 
-  constructor(
-    private fb: FormBuilder,
-    private authService: AuthService,
-    private router: Router
-  ) {
+  loginForm: FormGroup;
+  isLoading = signal(false);
+  errorMessage = signal('');
+
+  constructor() {
     this.loginForm = this.fb.group({
       username: ['', Validators.required],
       password: ['', Validators.required]
     });
+
+    // Subscribe to store state changes
+    this.store.select(AuthState.loading)
+      .pipe(takeUntilDestroyed())
+      .subscribe(loading => this.isLoading.set(loading));
+
+    this.store.select(AuthState.error)
+      .pipe(takeUntilDestroyed())
+      .subscribe(error => this.errorMessage.set(error || ''));
+
+    // Navigate to dashboard on successful login
+    this.store.select(AuthState.isAuthenticated)
+      .pipe(takeUntilDestroyed())
+      .subscribe(isAuthenticated => {
+        if (isAuthenticated) {
+          this.router.navigate(['/dashboard']);
+        }
+      });
   }
 
   onSubmit(): void {
     if (this.loginForm.valid) {
-      this.isLoading = true;
-      this.errorMessage = '';
-
-      this.authService.login(this.loginForm.value).subscribe({
-        next: () => {
-          this.router.navigate(['/dashboard']);
-        },
-        error: (error) => {
-          this.errorMessage = error.error?.message || 'Login failed. Please try again.';
-          this.isLoading = false;
-        }
-      });
+      this.errorMessage.set('');
+      
+      // Dispatch login action to store
+      this.store.dispatch(new Login(this.loginForm.value));
     }
   }
 }
