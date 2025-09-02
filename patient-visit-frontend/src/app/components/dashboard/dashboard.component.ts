@@ -10,6 +10,7 @@ import { Subscription } from 'rxjs';
   standalone: true,
   imports: [CommonModule, RouterOutlet, RouterLink, RouterLinkActive],
   template: `
+<<<<<<< HEAD
     <nav class="navbar navbar-expand-lg navbar-dark bg-primary">
       <div class="container">
         <a class="navbar-brand" routerLink="/dashboard">Patient Visit Manager</a>
@@ -50,6 +51,30 @@ import { Subscription } from 'rxjs';
           <button type="button" class="btn-close" (click)="errorMessage = ''"></button>
         </div>
       }
+=======
+    <nav class="navbar">
+      <div class="container d-flex justify-content-between align-items-center">
+        <a class="navbar-brand" href="#">Patient Visit Manager</a>
+        <ul class="navbar-nav d-flex align-items-center">
+          <li><a routerLink="/dashboard/patients" routerLinkActive="active">Patients</a></li>
+          <li><a routerLink="/dashboard/doctors" routerLinkActive="active">Doctors</a></li>
+          <li><a routerLink="/dashboard/visits" routerLinkActive="active">Visits</a></li>
+          <li><a routerLink="/dashboard/fees" routerLinkActive="active">Fees</a></li>
+          @if (currentUser()?.role === 'Admin') {
+            <li><a routerLink="/dashboard/activity-logs" routerLinkActive="active">Activity Logs</a></li>
+          }
+          <li><a routerLink="/dashboard/profile" routerLinkActive="active">Profile</a></li>
+          <li><button class="btn btn-warning" (click)="logout()">Logout</button></li>
+        </ul>
+      </div>
+    </nav>
+
+    <div class="container">
+      <div class="card">
+        <h2>Welcome, {{ currentUser()?.username }}!</h2>
+        <p>Role: {{ currentUser()?.role }}</p>
+      </div>
+>>>>>>> 446fbab8e9dfd89e6fd659d014af28f794b25269
       
       <router-outlet></router-outlet>
     </div>
@@ -76,7 +101,7 @@ import { Subscription } from 'rxjs';
     }
   `]
 })
-export class DashboardComponent {
+export class DashboardComponent implements OnInit, OnDestroy {
   currentUser: User | null = null;
   errorMessage = '';
   private userSubscription: Subscription;

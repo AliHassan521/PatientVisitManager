@@ -19,9 +19,9 @@ import { AuthService } from '../../services/auth.service';
           </div>
         }
         
-        @if (successMessage()) {
+        @if (successMessage) {
           <div class="alert alert-success">
-            {{ successMessage() }}
+            {{ successMessage }}
           </div>
         }
         
@@ -139,6 +139,7 @@ export class RegisterComponent {
 
   onSubmit(): void {
     if (this.registerForm.valid) {
+<<<<<<< HEAD
       this.isLoading = true;
       this.errorMessage = '';
       this.successMessage = '';
@@ -166,6 +167,13 @@ export class RegisterComponent {
       });
     } else {
       this.errorMessage = 'Please fill in all required fields correctly.';
+=======
+      this.errorMessage.set('');
+      this.successMessage.set('');
+      
+      // Dispatch register action to store
+      this.store.dispatch(new Register(this.registerForm.value));
+>>>>>>> 446fbab8e9dfd89e6fd659d014af28f794b25269
     }
   }
 }

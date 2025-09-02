@@ -49,7 +49,7 @@ import { AuthService } from '../../services/auth.service';
               }
             </div>
 
-            <button type="submit" [disabled]="loginForm.invalid || isLoading" class="btn btn-primary">
+            <button type="submit" [disabled]="loginForm.invalid || isLoading()" class="btn btn-primary">
               Login
             </button>
           </form>
@@ -173,23 +173,50 @@ import { AuthService } from '../../services/auth.service';
   `]
 })
 export class LoginComponent {
-  loginForm: FormGroup;
-  isLoading = false;
-  errorMessage = '';
+  private fb = inject(FormBuilder);
+  private store = inject(Store);
+  private router = inject(Router);
 
+<<<<<<< HEAD
   constructor(
     private authService: AuthService,
     private fb: FormBuilder,
     private router: Router
   ) {
+=======
+  loginForm: FormGroup;
+  isLoading = signal(false);
+  errorMessage = signal('');
+
+  constructor() {
+>>>>>>> 446fbab8e9dfd89e6fd659d014af28f794b25269
     this.loginForm = this.fb.group({
       username: ['', Validators.required],
       password: ['', Validators.required]
     });
+
+    // Subscribe to store state changes
+    this.store.select(AuthState.loading)
+      .pipe(takeUntilDestroyed())
+      .subscribe(loading => this.isLoading.set(loading));
+
+    this.store.select(AuthState.error)
+      .pipe(takeUntilDestroyed())
+      .subscribe(error => this.errorMessage.set(error || ''));
+
+    // Navigate to dashboard on successful login
+    this.store.select(AuthState.isAuthenticated)
+      .pipe(takeUntilDestroyed())
+      .subscribe(isAuthenticated => {
+        if (isAuthenticated) {
+          this.router.navigate(['/dashboard']);
+        }
+      });
   }
 
   onSubmit(): void {
     if (this.loginForm.valid) {
+<<<<<<< HEAD
       this.isLoading = true;
       this.errorMessage = '';
 
@@ -223,6 +250,12 @@ export class LoginComponent {
       });
     } else {
       this.errorMessage = 'Please fill in all required fields.';
+=======
+      this.errorMessage.set('');
+      
+      // Dispatch login action to store
+      this.store.dispatch(new Login(this.loginForm.value));
+>>>>>>> 446fbab8e9dfd89e6fd659d014af28f794b25269
     }
   }
 }
