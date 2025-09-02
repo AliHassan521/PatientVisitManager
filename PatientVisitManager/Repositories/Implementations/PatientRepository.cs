@@ -20,31 +20,47 @@ namespace PatientVisitManager.Repositories.Implementations
         {
             var patients = new List<Patient>();
 
-            using var conn = _connection.CreateConnection();
-            using var cmd = new SqlCommand("spGetAllPatients", conn)
+            try
             {
-                CommandType = CommandType.StoredProcedure
-            };
-
-            await conn.OpenAsync();
-            using var reader = await cmd.ExecuteReaderAsync();
-
-            while (await reader.ReadAsync())
-            {
-                patients.Add(new Patient
+                using var conn = _connection.CreateConnection();
+                using var cmd = new SqlCommand("spGetAllPatients", conn)
                 {
-                    PatientId = reader.GetInt32(0),
-                    FirstName = reader.GetString(1),
-                    LastName = reader.GetString(2),
-                    DateOfBirth = reader.GetDateTime(3),
-                    Gender = reader.GetString(4),
-                    Phone = reader.GetString(5),
-                    Email = reader.GetString(6),
-                    Address = reader.GetString(7)
-                });
-            }
+                    CommandType = CommandType.StoredProcedure
+                };
 
-            return patients;
+                await conn.OpenAsync();
+                
+                using var reader = await cmd.ExecuteReaderAsync();
+                
+                while (await reader.ReadAsync())
+                {
+                    var patient = new Patient
+                    {
+                        PatientId = reader.GetInt32(reader.GetOrdinal("PatientId")),
+                        FirstName = reader.GetString(reader.GetOrdinal("FirstName")),
+                        LastName = reader.GetString(reader.GetOrdinal("LastName")),
+                        DateOfBirth = reader.GetDateTime(reader.GetOrdinal("DateOfBirth")),
+                        Gender = reader.GetString(reader.GetOrdinal("Gender")),
+                        Phone = reader.GetString(reader.GetOrdinal("Phone")),
+                        Email = reader.GetString(reader.GetOrdinal("Email")),
+                        Address = reader.GetString(reader.GetOrdinal("Address"))
+                    };
+                    patients.Add(patient);
+                }
+
+                return patients;
+            }
+            catch (SqlException ex)
+            {
+                // Log the error
+                Console.Error.WriteLine($"Database error in GetAllPatientsAsync: {ex.Message}");
+                throw new Exception("An error occurred while retrieving patients from the database.", ex);
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"Unexpected error in GetAllPatientsAsync: {ex.Message}");
+                throw;
+            }
         }
 
         public async Task<Patient?> GetPatientByIdAsync(int id)

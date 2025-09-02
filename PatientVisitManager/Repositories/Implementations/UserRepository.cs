@@ -40,27 +40,40 @@ namespace PatientVisitManager.Repositories.Implementations
 
         public async Task<User?> GetUserByUsernameAsync(string username)
         {
-            using var conn = _connection.CreateConnection();
-            using var cmd = new SqlCommand("spGetUserByUsername", conn)
+            try
             {
-                CommandType = CommandType.StoredProcedure
-            };
-            cmd.Parameters.AddWithValue("@Username", username);
-
-            await conn.OpenAsync();
-            using var reader = await cmd.ExecuteReaderAsync();
-            if (await reader.ReadAsync())
-            {
-                return new User
+                using var conn = _connection.CreateConnection();
+                using var cmd = new SqlCommand("spGetUserByUsername", conn)
                 {
-                    UserId = reader.GetInt32(0),
-                    Username = reader.GetString(1),
-                    Email = reader.GetString(2),
-                    PasswordHash = reader.GetString(3),
-                    Role = reader.GetString(4)
+                    CommandType = CommandType.StoredProcedure
                 };
+                cmd.Parameters.AddWithValue("@Username", username);
+
+                await conn.OpenAsync();
+                using var reader = await cmd.ExecuteReaderAsync();
+                if (await reader.ReadAsync())
+                {
+                    return new User
+                    {
+                        UserId = reader.GetInt32(0),
+                        Username = reader.GetString(1),
+                        Email = reader.GetString(2),
+                        PasswordHash = reader.GetString(3),
+                        Role = reader.GetString(4)
+                    };
+                }
+                return null;
             }
-            return null;
+            catch (SqlException ex)
+            {
+                Console.WriteLine($"Database error in GetUserByUsernameAsync: {ex.Message}");
+                throw new Exception("Database connection error. Please ensure the database is set up correctly.");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"Error in GetUserByUsernameAsync: {ex.Message}");
+                throw;
+            }
         }
 
         public async Task<bool> ChangePasswordAsync(int userId, string newPassword)
@@ -82,10 +95,7 @@ namespace PatientVisitManager.Repositories.Implementations
 
         private string HashPassword(string password)
         {
-            using var sha256 = SHA256.Create();
-            var bytes = Encoding.UTF8.GetBytes(password);
-            var hash = sha256.ComputeHash(bytes);
-            return Convert.ToBase64String(hash);
+            return BCrypt.Net.BCrypt.HashPassword(password);
         }
     }
 }

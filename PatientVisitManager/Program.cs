@@ -45,11 +45,12 @@ builder.Services.AddAuthorization(options =>
 
 builder.Services.AddCors(options =>
 {
-    options.AddPolicy("AllowAll",
+    options.AddPolicy("AllowSpecificOrigins",
         policy => policy
-            .AllowAnyOrigin()
+            .WithOrigins("http://localhost:4200", "https://localhost:4200")
             .AllowAnyMethod()
-            .AllowAnyHeader());
+            .AllowAnyHeader()
+            .AllowCredentials());
 });
 
 
@@ -58,8 +59,40 @@ builder.Services.AddScoped<IDoctorRepository, DoctorRepository>();
 builder.Services.AddScoped<IVisitRepository, VisitRepository>();
 builder.Services.AddScoped<IFeeRepository, FeeRepository>();
 builder.Services.AddScoped<IUserRepository, UserRepository>();
+builder.Services.AddScoped<IActivityLogRepository, ActivityLogRepository>();
 
 var app = builder.Build();
+
+// Test database connection on startup
+using (var scope = app.Services.CreateScope())
+{
+    var configuration = scope.ServiceProvider.GetRequiredService<IConfiguration>();
+    var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+    
+    try
+    {
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        using var connection = new System.Data.SqlClient.SqlConnection(connectionString);
+        await connection.OpenAsync();
+        
+        // Test if Users table exists
+        using var cmd = new System.Data.SqlClient.SqlCommand("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Users'", connection);
+        var result = await cmd.ExecuteScalarAsync();
+        
+        if (Convert.ToInt32(result) == 0)
+        {
+            logger.LogError("Users table not found. Please run the DatabaseSetup.sql script first.");
+        }
+        else
+        {
+            logger.LogInformation("Database connection successful. Users table found.");
+        }
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Database connection failed. Please check your SQL Server connection and run DatabaseSetup.sql");
+    }
+}
 
 app.UseExceptionHandlingMiddleware();
 
@@ -69,7 +102,7 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
-app.UseCors("AllowAll");
+app.UseCors("AllowSpecificOrigins");
 app.UseDefaultFiles();
 app.UseStaticFiles();
 

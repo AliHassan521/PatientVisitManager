@@ -1,12 +1,27 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnInit, inject, signal, computed, effect } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormBuilder, FormGroup, Validators, ReactiveFormsModule } from '@angular/forms';
-import { VisitService } from '../../services/visit.service';
-import { PatientService } from '../../services/patient.service';
-import { DoctorService } from '../../services/doctor.service';
+import { Store } from '@ngxs/store';
 import { Visit, CreateVisitDto, UpdateVisitDto } from '../../models/visit.model';
 import { Patient } from '../../models/patient.model';
 import { Doctor } from '../../models/doctor.model';
+import { 
+  LoadVisits, 
+  CreateVisit, 
+  UpdateVisit, 
+  DeleteVisit,
+  ClearVisitError 
+} from '../../store/actions/visit.actions';
+import { 
+  LoadPatients 
+} from '../../store/actions/patient.actions';
+import { 
+  LoadDoctors 
+} from '../../store/actions/doctor.actions';
+import { VisitState } from '../../store/states/visit.state';
+import { PatientState } from '../../store/states/patient.state';
+import { DoctorState } from '../../store/states/doctor.state';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 @Component({
   selector: 'app-visits',
@@ -19,32 +34,32 @@ import { Doctor } from '../../models/doctor.model';
         <button class="btn btn-primary" (click)="showAddForm()">Add New Visit</button>
       </div>
 
-      @if (successMessage) {
+      @if (successMessage()) {
         <div class="alert alert-success">
-          {{ successMessage }}
+          {{ successMessage() }}
         </div>
       }
 
-      @if (errorMessage) {
+      @if (errorMessage()) {
         <div class="alert alert-danger">
-          {{ errorMessage }}
+          {{ errorMessage() }}
         </div>
       }
 
-      @if (isLoading) {
+      @if (isLoading()) {
         <div class="loading">
           <div class="spinner"></div>
           <p>Loading visits...</p>
         </div>
       }
 
-      @if (!isLoading && visits.length === 0) {
+      @if (!isLoading() && visits().length === 0) {
         <div class="text-center">
           <p>No visits found.</p>
         </div>
       }
 
-      @if (!isLoading && visits.length > 0) {
+      @if (!isLoading() && visits().length > 0) {
         <table class="table">
           <thead>
             <tr>
@@ -58,7 +73,7 @@ import { Doctor } from '../../models/doctor.model';
             </tr>
           </thead>
           <tbody>
-            @for (visit of visits; track visit.visitId) {
+            @for (visit of visits(); track visit.visitId) {
               <tr>
                 <td>{{ visit.visitId }}</td>
                 <td>{{ getPatientName(visit.patientId) }}</td>
@@ -77,12 +92,12 @@ import { Doctor } from '../../models/doctor.model';
       }
 
       <!-- Add/Edit Modal -->
-      @if (showModal) {
+      @if (showModal()) {
         <div class="modal show">
           <div class="modal-content">
             <div class="modal-header">
               <h3 class="modal-title">
-                @if (isEditing) {
+                @if (isEditing()) {
                   Edit Visit
                 } @else {
                   Add New Visit
@@ -96,7 +111,7 @@ import { Doctor } from '../../models/doctor.model';
                 <label for="patientId">Patient</label>
                 <select id="patientId" formControlName="patientId" class="form-control">
                   <option value="">Select Patient</option>
-                  @for (patient of patients; track patient.patientId) {
+                  @for (patient of patients(); track patient.patientId) {
                     <option [value]="patient.patientId">
                       {{ patient.firstName }} {{ patient.lastName }}
                     </option>
@@ -111,7 +126,7 @@ import { Doctor } from '../../models/doctor.model';
                 <label for="doctorId">Doctor</label>
                 <select id="doctorId" formControlName="doctorId" class="form-control">
                   <option value="">Select Doctor</option>
-                  @for (doctor of doctors; track doctor.doctorId) {
+                  @for (doctor of doctors(); track doctor.doctorId) {
                     <option [value]="doctor.doctorId">
                       {{ doctor.firstName }} {{ doctor.lastName }} - {{ doctor.specialty }}
                     </option>
@@ -148,8 +163,8 @@ import { Doctor } from '../../models/doctor.model';
               
               <div class="modal-footer">
                 <button type="button" class="btn btn-secondary" (click)="closeModal()">Cancel</button>
-                <button type="submit" class="btn btn-primary" [disabled]="isSubmitting || visitForm.invalid">
-                  @if (isSubmitting) {
+                <button type="submit" class="btn btn-primary" [disabled]="isSubmitting() || visitForm.invalid">
+                  @if (isSubmitting()) {
                     Saving...
                   } @else {
                     Save
@@ -164,31 +179,68 @@ import { Doctor } from '../../models/doctor.model';
   `
 })
 export class VisitsComponent implements OnInit {
-  visits: Visit[] = [];
-  patients: Patient[] = [];
-  doctors: Doctor[] = [];
-  isLoading = false;
-  showModal = false;
-  isEditing = false;
-  isSubmitting = false;
-  successMessage = '';
-  errorMessage = '';
+  private fb = inject(FormBuilder);
+  private store = inject(Store);
+
+  // Signals for reactive state
+  visits = signal<Visit[]>([]);
+  patients = signal<Patient[]>([]);
+  doctors = signal<Doctor[]>([]);
+  isLoading = signal(false);
+  showModal = signal(false);
+  isEditing = signal(false);
+  isSubmitting = signal(false);
+  successMessage = signal('');
+  errorMessage = signal('');
 
   visitForm: FormGroup;
   editingVisitId: number | null = null;
 
-  constructor(
-    private visitService: VisitService,
-    private patientService: PatientService,
-    private doctorService: DoctorService,
-    private fb: FormBuilder
-  ) {
+  constructor() {
     this.visitForm = this.fb.group({
       patientId: ['', Validators.required],
       doctorId: ['', Validators.required],
       visitDate: ['', Validators.required],
       status: [''],
       notes: ['']
+    });
+
+    // Subscribe to store state changes
+    this.store.select(VisitState.visits)
+      .pipe(takeUntilDestroyed())
+      .subscribe((visits: Visit[]) => this.visits.set(visits));
+
+    this.store.select(VisitState.loading)
+      .pipe(takeUntilDestroyed())
+      .subscribe((loading: boolean) => this.isLoading.set(loading));
+
+    this.store.select(VisitState.error)
+      .pipe(takeUntilDestroyed())
+      .subscribe((error: string | null) => {
+        if (error) {
+          this.errorMessage.set(error);
+          this.successMessage.set('');
+        }
+      });
+
+    this.store.select(PatientState.patients)
+      .pipe(takeUntilDestroyed())
+      .subscribe((patients: Patient[]) => this.patients.set(patients));
+
+    this.store.select(DoctorState.doctors)
+      .pipe(takeUntilDestroyed())
+      .subscribe((doctors: Doctor[]) => this.doctors.set(doctors));
+
+    // Handle success messages
+    effect(() => {
+      const currentVisits = this.visits();
+      const wasLoading = this.isLoading();
+      
+      // Show success message when visits are loaded
+      if (currentVisits.length > 0 && !wasLoading) {
+        this.successMessage.set('Visits loaded successfully');
+        setTimeout(() => this.successMessage.set(''), 3000);
+      }
     });
   }
 
@@ -199,60 +251,39 @@ export class VisitsComponent implements OnInit {
   }
 
   loadVisits(): void {
-    this.isLoading = true;
-    this.visitService.getAllVisits().subscribe({
-      next: (data) => {
-        this.visits = data;
-        this.isLoading = false;
-      },
-      error: (error) => {
-        this.errorMessage = 'Failed to load visits';
-        this.isLoading = false;
-      }
-    });
+    // Dispatch action to load visits
+    this.store.dispatch(new LoadVisits());
   }
 
   loadPatients(): void {
-    this.patientService.getAllPatients().subscribe({
-      next: (data) => {
-        this.patients = data;
-      },
-      error: (error) => {
-        console.error('Failed to load patients:', error);
-      }
-    });
+    // Dispatch action to load patients
+    this.store.dispatch(new LoadPatients());
   }
 
   loadDoctors(): void {
-    this.doctorService.getAllDoctors().subscribe({
-      next: (data) => {
-        this.doctors = data;
-      },
-      error: (error) => {
-        console.error('Failed to load doctors:', error);
-      }
-    });
+    // Dispatch action to load doctors
+    this.store.dispatch(new LoadDoctors());
   }
 
   getPatientName(patientId: number): string {
-    const patient = this.patients.find(p => p.patientId === patientId);
+    const patient = this.patients().find(p => p.patientId === patientId);
     return patient ? `${patient.firstName} ${patient.lastName}` : 'Unknown';
   }
 
   getDoctorName(doctorId: number): string {
-    const doctor = this.doctors.find(d => d.doctorId === doctorId);
+    const doctor = this.doctors().find(d => d.doctorId === doctorId);
     return doctor ? `${doctor.firstName} ${doctor.lastName}` : 'Unknown';
   }
 
   showAddForm(): void {
-    this.isEditing = false;
+    this.isEditing.set(false);
     this.editingVisitId = null;
     this.resetForm();
-    this.showModal = true;
+    this.showModal.set(true);
   }
 
   editVisit(visit: Visit): void {
-    this.isEditing = true;
+    this.isEditing.set(true);
     this.editingVisitId = visit.visitId;
     this.visitForm.patchValue({
       patientId: visit.patientId,
@@ -261,12 +292,13 @@ export class VisitsComponent implements OnInit {
       status: visit.status,
       notes: visit.notes
     });
-    this.showModal = true;
+    this.showModal.set(true);
   }
 
   closeModal(): void {
-    this.showModal = false;
+    this.showModal.set(false);
     this.resetForm();
+    this.store.dispatch(new ClearVisitError());
   }
 
   resetForm(): void {
@@ -278,58 +310,47 @@ export class VisitsComponent implements OnInit {
       return;
     }
 
-    this.isSubmitting = true;
-    this.errorMessage = '';
+    this.isSubmitting.set(true);
+    this.errorMessage.set('');
 
     const formValue = this.visitForm.value;
 
-    if (this.isEditing && this.editingVisitId) {
+    if (this.isEditing() && this.editingVisitId) {
       const updateData: UpdateVisitDto = {
         ...formValue,
         visitId: this.editingVisitId
       };
 
-      this.visitService.updateVisit(this.editingVisitId, updateData).subscribe({
-        next: () => {
-          this.successMessage = 'Visit updated successfully';
+      // Dispatch update action
+      this.store.dispatch(new UpdateVisit({ id: this.editingVisitId, data: updateData }))
+        .subscribe(() => {
+          this.successMessage.set('Visit updated successfully');
           this.closeModal();
-          this.loadVisits();
-          this.isSubmitting = false;
-        },
-        error: (error) => {
-          this.errorMessage = 'Failed to update visit';
-          this.isSubmitting = false;
-        }
-      });
+          this.isSubmitting.set(false);
+          setTimeout(() => this.successMessage.set(''), 3000);
+        });
     } else {
       const createData: CreateVisitDto = { ...formValue };
 
-      this.visitService.createVisit(createData).subscribe({
-        next: () => {
-          this.successMessage = 'Visit created successfully';
+      // Dispatch create action
+      this.store.dispatch(new CreateVisit(createData))
+        .subscribe(() => {
+          this.successMessage.set('Visit created successfully');
           this.closeModal();
-          this.loadVisits();
-          this.isSubmitting = false;
-        },
-        error: (error) => {
-          this.errorMessage = 'Failed to create visit';
-          this.isSubmitting = false;
-        }
-      });
+          this.isSubmitting.set(false);
+          setTimeout(() => this.successMessage.set(''), 3000);
+        });
     }
   }
 
   deleteVisit(visitId: number): void {
     if (confirm('Are you sure you want to delete this visit?')) {
-      this.visitService.deleteVisit(visitId).subscribe({
-        next: () => {
-          this.successMessage = 'Visit deleted successfully';
-          this.loadVisits();
-        },
-        error: (error) => {
-          this.errorMessage = 'Failed to delete visit';
-        }
-      });
+      // Dispatch delete action
+      this.store.dispatch(new DeleteVisit({ id: visitId }))
+        .subscribe(() => {
+          this.successMessage.set('Visit deleted successfully');
+          setTimeout(() => this.successMessage.set(''), 3000);
+        });
     }
   }
 }

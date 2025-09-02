@@ -19,9 +19,9 @@ import { AuthService } from '../../services/auth.service';
           </div>
         }
         
-        @if (successMessage) {
+        @if (successMessage()) {
           <div class="alert alert-success">
-            {{ successMessage }}
+            {{ successMessage() }}
           </div>
         }
         
@@ -75,8 +75,8 @@ import { AuthService } from '../../services/auth.service';
             </select>
           </div>
           
-          <button type="submit" class="btn btn-primary" style="width: 100%;" [disabled]="isLoading || registerForm.invalid">
-            @if (isLoading) {
+          <button type="submit" class="btn btn-primary" style="width: 100%;" [disabled]="isLoading() || registerForm.invalid">
+            @if (isLoading()) {
               Registering...
             } @else {
               Register
@@ -92,22 +92,49 @@ import { AuthService } from '../../services/auth.service';
   `
 })
 export class RegisterComponent {
-  registerForm: FormGroup;
-  isLoading = false;
-  errorMessage = '';
-  successMessage = '';
+  private fb = inject(FormBuilder);
+  private store = inject(Store);
+  private router = inject(Router);
 
-  constructor(
-    private fb: FormBuilder,
-    private authService: AuthService,
-    private router: Router
-  ) {
+  registerForm: FormGroup;
+  isLoading = signal(false);
+  errorMessage = signal('');
+  successMessage = signal('');
+
+  constructor() {
     this.registerForm = this.fb.group({
       username: ['', Validators.required],
       email: ['', [Validators.required, Validators.email]],
       password: ['', [Validators.required, Validators.minLength(6)]],
       role: ['User', Validators.required]
     });
+
+    // Subscribe to store state changes
+    this.store.select(AuthState.loading)
+      .pipe(takeUntilDestroyed())
+      .subscribe(loading => this.isLoading.set(loading));
+
+    this.store.select(AuthState.error)
+      .pipe(takeUntilDestroyed())
+      .subscribe(error => {
+        if (error) {
+          this.errorMessage.set(error);
+          this.successMessage.set('');
+        }
+      });
+
+    // Handle successful registration
+    this.store.select(AuthState.user)
+      .pipe(takeUntilDestroyed())
+      .subscribe(user => {
+        if (user && user.username) {
+          this.successMessage.set('Registration successful! Please login.');
+          this.registerForm.reset();
+          setTimeout(() => {
+            this.router.navigate(['/login']);
+          }, 2000);
+        }
+      });
   }
 
   onSubmit(): void {
@@ -125,10 +152,20 @@ export class RegisterComponent {
           }, 2000);
         },
         error: (error) => {
-          this.errorMessage = error.error || 'Registration failed. Please try again.';
           this.isLoading = false;
+          if (error.status === 400) {
+            this.errorMessage = 'Invalid registration data. Please check your inputs.';
+          } else if (error.status === 409) {
+            this.errorMessage = 'Username or email already exists. Please try different credentials.';
+          } else if (error.status === 0) {
+            this.errorMessage = 'Unable to connect to server. Please check your connection.';
+          } else {
+            this.errorMessage = error.error?.message || 'Registration failed. Please try again.';
+          }
         }
       });
+    } else {
+      this.errorMessage = 'Please fill in all required fields correctly.';
     }
   }
 }

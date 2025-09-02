@@ -178,8 +178,8 @@ export class LoginComponent {
   errorMessage = '';
 
   constructor(
-    private fb: FormBuilder,
     private authService: AuthService,
+    private fb: FormBuilder,
     private router: Router
   ) {
     this.loginForm = this.fb.group({
@@ -194,14 +194,35 @@ export class LoginComponent {
       this.errorMessage = '';
 
       this.authService.login(this.loginForm.value).subscribe({
-        next: () => {
-          this.router.navigate(['/dashboard']);
+        next: (response) => {
+          const user = this.authService.getCurrentUser();
+          this.isLoading = false;
+          if (user) {
+            // Navigate based on user role
+            if (user.role === 'Admin') {
+              this.router.navigate(['/dashboard/activity-logs']);
+            } else if (user.role === 'Doctor') {
+              this.router.navigate(['/dashboard/visits']);
+            } else {
+              this.router.navigate(['/dashboard/patients']);
+            }
+          } else {
+            this.errorMessage = 'Failed to decode user information.';
+          }
         },
         error: (error) => {
-          this.errorMessage = error.error?.message || 'Login failed. Please try again.';
           this.isLoading = false;
+          if (error.status === 401) {
+            this.errorMessage = 'Invalid username or password. Please try again.';
+          } else if (error.status === 0) {
+            this.errorMessage = 'Unable to connect to server. Please check your connection.';
+          } else {
+            this.errorMessage = error.error?.message || 'Login failed. Please try again.';
+          }
         }
       });
+    } else {
+      this.errorMessage = 'Please fill in all required fields.';
     }
   }
 }

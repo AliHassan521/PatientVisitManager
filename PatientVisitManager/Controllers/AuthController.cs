@@ -32,15 +32,23 @@ namespace PatientVisitManager.Controllers
         [HttpPost("login")]
         public async Task<IActionResult> Login(LoginUserDto dto)
         {
-            var user = await _userRepo.GetUserByUsernameAsync(dto.Username);
-            if (user == null) return Unauthorized("Invalid username or password");
+            try
+            {
+                var user = await _userRepo.GetUserByUsernameAsync(dto.Username);
+                if (user == null) return Unauthorized("Invalid username or password");
 
-            var hashedInput = HashPassword(dto.Password);
-            if (hashedInput != user.PasswordHash)
-                return Unauthorized("Invalid username or password");
+                if (!VerifyPassword(dto.Password, user.PasswordHash))
+                    return Unauthorized("Invalid username or password");
 
-            var token = GenerateJwtToken(user);
-            return Ok(new { Token = token });
+                var token = GenerateJwtToken(user);
+                return Ok(new { Token = token });
+            }
+            catch (Exception ex)
+            {
+                // Log the exception for debugging
+                Console.WriteLine($"Login error: {ex.Message}");
+                return StatusCode(500, "An error occurred during login. Please check if the database is properly set up.");
+            }
         }
 
         [HttpPost("change-password")]
@@ -59,7 +67,9 @@ namespace PatientVisitManager.Controllers
             var claims = new[]
             {
                 new Claim(ClaimTypes.Name, user.Username),
-                new Claim(ClaimTypes.Role, user.Role)
+                new Claim(ClaimTypes.NameIdentifier, user.UserId.ToString()),
+                new Claim(ClaimTypes.Role, user.Role),
+                new Claim(ClaimTypes.Email, user.Email)
             };
 
             var token = new JwtSecurityToken(
@@ -75,10 +85,12 @@ namespace PatientVisitManager.Controllers
 
         private string HashPassword(string password)
         {
-            using var sha256 = System.Security.Cryptography.SHA256.Create();
-            var bytes = Encoding.UTF8.GetBytes(password);
-            var hash = sha256.ComputeHash(bytes);
-            return Convert.ToBase64String(hash);
+            return BCrypt.Net.BCrypt.HashPassword(password);
+        }
+
+        private bool VerifyPassword(string password, string hashedPassword)
+        {
+            return BCrypt.Net.BCrypt.Verify(password, hashedPassword);
         }
     }
 }

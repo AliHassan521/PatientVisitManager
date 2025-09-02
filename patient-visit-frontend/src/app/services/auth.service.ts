@@ -53,15 +53,32 @@ export class AuthService {
   private decodeAndStoreUser(token: string): void {
     try {
       const payload = JSON.parse(atob(token.split('.')[1]));
+      console.log('Token payload:', payload); // Debug log to see the actual payload
+      
+      // Map standard JWT claim types to our user model
+      const userId = payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier'];
+      const username = payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name'];
+      const role = payload['http://schemas.microsoft.com/ws/2008/06/identity/claims/role'];
+      const email = payload['http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress'];
+
+      if (!userId || !username || !role) {
+        console.error('Token payload missing required fields:', payload);
+        this.logout(); // Clear invalid token
+        return;
+      }
+
       const user: User = {
-        userId: payload.nameid || 0,
-        username: payload.name || '',
-        email: payload.email || '',
-        role: payload.role || 'User'
+        userId: parseInt(userId),
+        username: username,
+        email: email || '',
+        role: role
       };
+      
       this.currentUserSubject.next(user);
+      console.log('User decoded successfully:', user);
     } catch (error) {
       console.error('Error decoding token:', error);
+      this.logout(); // Clear invalid token
     }
   }
 
